@@ -1,0 +1,35 @@
+import serial
+import time
+from commands import AT_COMMANDS
+
+def send_command(ser, command, timeout=2):
+    try:
+        ser.flushInput()
+        ser.flushOutput()
+        ser.write((command + ("\r\n")).encode())
+        
+        start_time = time.time()
+        response = b""
+        
+        while time.time() - start_time < timeout:
+            if ser.in_waiting > 0:
+                response += ser.read(ser.in_waiting)
+                time.sleep(0.1)
+            else:
+                time.sleep(0.1)
+        
+        return response.decode(errors="ignore").strip()
+        
+    except Exception as e:
+        return "HATA: {}".format(e)
+
+def generate_status(ser_obj):
+    status = {}
+    try:
+        for label,command in AT_COMMANDS.items():
+            response = send_command(ser_obj, command)
+            status[label] = response
+    except Exception as e:
+        status["Error"] = "AT komutları çalıştırılamadı: {}".format(e)
+    
+    return status
