@@ -79,8 +79,15 @@ if __name__ == "__main__":
         exit(1)
     
     try:
-        threading.Thread(target=status_writer, args=(ser,), daemon=True).start()
-        start_server(ser)
+        status_update_thread = threading.Thread(target=status_writer ,args=(ser,))
+        tcp_server_thread = threading.Thread(target = start_server, args=(ser,))
+
+        status_update_thread.start()
+        tcp_server_thread.start()
+
+        status_update_thread.join()
+        tcp_server_thread.join()
+
     except KeyboardInterrupt:
         print("Program sonlandırılıyor...")
     finally:
