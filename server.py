@@ -4,6 +4,8 @@ import time
 import json
 import os
 import threading
+import csv
+from datetime import datetime
 from status import generate_status
 
 HOST = "0.0.0.0"
@@ -21,6 +23,13 @@ def status_writer(ser, interval=10):
             with open("status.json","w") as f:
                 json.dump(status,f,indent=4)
             print("Status json güncellendi")
+
+            with open("status_log.csv","a",newline='') as csvfile:
+                writer = csv.writer(csvfile)
+                timestamp = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+
+                for komut,cevap in status.items():
+                    writer.writerow([timestamp, komut, cevap])
             
         except Exception as e:
             print("Status yazma hatası: {}".format(e))
