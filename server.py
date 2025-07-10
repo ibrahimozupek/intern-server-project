@@ -30,46 +30,57 @@ def status_writer(ser, interval=10):
         time.sleep(interval)
 
 def start_server(ser):
-    with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as s:
-        s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind((HOST, PORT))
         s.listen()
         print("Sunucu çalışıyor. Port: {}".format(PORT))
         
         while True:
             conn, addr = s.accept()
+            print("Bağlantı kuruldu: {}".format(addr))
             with conn:
-                print("Bağlantı kuruldu: {}".format(addr))
-
                 try:
-                    if os.path.exists("status.json"):
-                        with open("status.json", "r") as f:
-                            status_data = f.read()
-                        conn.sendall((status_data + "\n").encode())
-                    else:
-                        conn.sendall(b'{"error": "status.json bulunamadi"}\n')
-                except Exception as e:
-                    print("Status gönderme hatası: {}".format(e))
+                    conn.settimeout(2)  # Timeout eklendi
 
-                try:
+                    # 🔁 Komutu doğru şekilde al
+                    data = b""
                     while True:
-                        data = conn.recv(1024)
-                        if not data:
+                        try:
+                            part = conn.recv(1024)
+                            if not part:
+                                break
+                            data += part
+                            if b"\n" in part:
+                                break
+                        except socket.timeout:
                             break
-                        
+                    
+                    if data:
                         gelen_komut = data.decode(errors="ignore").strip()
                         print("Gelen komut: {}".format(gelen_komut))
 
-                        with serial_lock:
-                            ser.write((gelen_komut + "\r\n").encode())
-                            time.sleep(0.1)
-                            cevap = ser.read(ser.in_waiting or 100)
-                        
-                        cevap_str = cevap.decode(errors="ignore").strip()
-                        conn.sendall((cevap_str + "\n").encode())
-                        
+                        if gelen_komut == "GET":
+                            if os.path.exists("status.json"):
+                                with open("status.json", "r") as f:
+                                    status_data = f.read()
+                                conn.sendall((status_data + "\n").encode())
+                            else:
+                                conn.sendall(b'{"error": "status.json bulunamadi"}\n')
+                        else:
+                            with serial_lock:
+                                ser.write((gelen_komut + "\r\n").encode())
+                                time.sleep(0.1)
+                                cevap = ser.read(ser.in_waiting or 100)
+
+                            cevap_str = cevap.decode(errors="ignore").strip()
+                            conn.sendall((cevap_str + "\n").encode())
+
                 except Exception as e:
                     print("İletişim hatası: {}".format(e))
+                finally:
+                    print("Bağlantı kapatıldı: {}".format(addr))
+
 
 if __name__ == "__main__":
     ser = None

@@ -18,7 +18,15 @@ def send_command(ser, command, timeout=2):
             else:
                 time.sleep(0.1)
         
-        return response.decode(errors="ignore").strip()
+        decoded = response.decode(errors="ignore").strip()
+
+        if decoded.endswith("OK"):
+            lines =decoded.strip().splitlines()
+            if lines and lines[-1] == "OK":
+                lines = lines[:-1]
+            decoded = "\n".join(lines).strip()
+        
+        return decoded
         
     except Exception as e:
         return "HATA: {}".format(e)
