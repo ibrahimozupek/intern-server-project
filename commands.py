@@ -7,5 +7,7 @@ AT_COMMANDS = {
     "AT+GMI": "AT+GMI",
     "AT+GMM": "AT+GMM",
     "AT+CGMR": "AT+CGMR",
-    "AT+CPIN?": "AT+CPIN?"
+    "AT+CPIN?": "AT+CPIN?",
+    "AT+CREG?": "AT+CREG?",
+    "AT+CCLK?": "AT+CCLK?"
 }

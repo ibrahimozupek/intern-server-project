@@ -41,9 +41,7 @@ def start_server(ser):
             print("Bağlantı kuruldu: {}".format(addr))
             with conn:
                 try:
-                    conn.settimeout(2)  # Timeout eklendi
-
-                    # 🔁 Komutu doğru şekilde al
+                    conn.settimeout(2)
                     data = b""
                     while True:
                         try:
@@ -67,6 +65,37 @@ def start_server(ser):
                                 conn.sendall((status_data + "\n").encode())
                             else:
                                 conn.sendall(b'{"error": "status.json bulunamadi"}\n')
+
+                        elif gelen_komut.startswith("SIM_PIN:"):
+                            pin = gelen_komut.split(":", 1)[1]
+                            at_komut = 'AT+CPIN="{}"'.format(pin)
+                            with serial_lock:
+                                ser.write((at_komut + "\r\n").encode())
+                                time.sleep(0.5)
+                                cevap = ser.read(ser.in_waiting or 100)
+                            cevap_str = cevap.decode(errors="ignore").strip()
+                            conn.sendall((cevap_str + "\n").encode())
+
+                        elif gelen_komut.startswith("SIM_LOCK:"):
+                            pin = gelen_komut.split(":", 1)[1]
+                            at_komut = 'AT+CLCK="SC",1,"{}"'.format(pin)
+                            with serial_lock:
+                                ser.write((at_komut + "\r\n").encode())
+                                time.sleep(0.5)
+                                cevap = ser.read(ser.in_waiting or 100)
+                            cevap_str = cevap.decode(errors="ignore").strip()
+                            conn.sendall((cevap_str + "\n").encode())
+
+                        elif gelen_komut.startswith("SIM_UNLOCK:"):
+                            pin = gelen_komut.split(":", 1)[1]
+                            at_komut = 'AT+CLCK="SC",0,"{}"'.format(pin)
+                            with serial_lock:
+                                ser.write((at_komut + "\r\n").encode())
+                                time.sleep(0.5)
+                                cevap = ser.read(ser.in_waiting or 100)
+                            cevap_str = cevap.decode(errors="ignore").strip()
+                            conn.sendall((cevap_str + "\n").encode())
+
                         else:
                             with serial_lock:
                                 ser.write((gelen_komut + "\r\n").encode())
