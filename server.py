@@ -7,27 +7,47 @@ import threading
 import csv
 from datetime import datetime
 from status import generate_status
+import dbus
 
 HOST = "0.0.0.0"
 PORT = 5051 
 
 serial_lock = threading.Lock()
 
+def get_device_id_from_dbus():
+    try:
+        session_bus = dbus.SessionBus()
+        remote_object = session_bus.get_object("org.issd.bluesis.service", "/main")
+        iface = dbus.Interface(remote_object, "org.issd.bluesis.interface")
+        device_id = iface.getBluesisId()
+        print("[D-Bus] Cihaz ID alındı: {}".format(device_id))
+        return str(device_id)
+    except Exception as e:
+        print("[D-Bus] Hata oluştu: {}".format(e))
+        return "Bilinmiyor"
+
+
 def status_writer(ser, interval=10):
     print("[DEBUG] status_writer başlatıldı")
+
     while True:
         try:
+
             with serial_lock:
                 status = generate_status(ser)
-            
-            with open("status.json","w") as f:
-                json.dump(status,f,indent=4)
-            print("Status json güncellendi")
-            
+
+            device_id = get_device_id_from_dbus()
+            status["device_id"] = device_id
+
+            with open("status.json", "w") as f:
+                json.dump(status, f, indent=4)
+
+            print("[DEBUG] status.json güncellendi")
         except Exception as e:
             print("Status yazma hatası: {}".format(e))
-        
+
         time.sleep(interval)
+
 
 def start_server(ser):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:

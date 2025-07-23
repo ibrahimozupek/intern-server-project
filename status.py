@@ -31,7 +31,7 @@ def send_command(ser, command, timeout=2):
     except Exception as e:
         return "HATA: {}".format(e)
 
-def generate_status(ser_obj):
+def generate_status(ser_obj,device_id=None):
     status = {}
     try:
         for label,command in AT_COMMANDS.items():
@@ -40,4 +40,6 @@ def generate_status(ser_obj):
     except Exception as e:
         status["Error"] = "AT komutları çalıştırılamadı: {}".format(e)
     
+    if device_id:
+        status["device_id"] = device_id
     return status
