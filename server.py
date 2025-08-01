@@ -27,12 +27,11 @@ def get_device_id_from_dbus():
         return "Bilinmiyor"
 
 
-def status_writer(ser, interval=10):
+def status_writer(ser, interval=30):
     print("[DEBUG] status_writer başlatıldı")
 
     while True:
         try:
-
             with serial_lock:
                 status = generate_status(ser)
 
@@ -48,6 +47,53 @@ def status_writer(ser, interval=10):
 
         time.sleep(interval)
 
+def send_sms_via_modem(phone_number, message_text, ser, serial_lock):
+    print("[SERVER] SMS başlıyor... Numara: {}, Mesaj: '{}'".format(phone_number, message_text))
+    def read_response(timeout=5):
+        start_time = time.time()
+        response = b""
+        while time.time() - start_time < timeout:
+            if ser.in_waiting:
+                response += ser.read(ser.in_waiting)
+                if b'OK' in response or b'ERROR' in response or b'>' in response or b'+CME ERROR:' in response or b'+CMS ERROR:' in response:
+                    break
+            time.sleep(0.05)
+        return response.decode(errors="ignore").strip()
+
+    try:
+        with serial_lock:
+            ser.write(b'AT+CMGF=1\r\n')
+            time.sleep(0.1)
+            response_cmgf = read_response()
+            print("AT+CMGF=1 Yanıtı: {}".format(response_cmgf))
+            if "ERROR" in response_cmgf:
+                return "SMS_FAILED:Metin moduna gecilemedi:{}".format(response_cmgf)
+            
+            at_command_cmgs = 'AT+CMGS="{}"\r\n'.format(phone_number)
+            ser.write(at_command_cmgs.encode())
+            time.sleep(0.5)
+            cmgs_prompt_response = read_response(timeout=5)
+            print("Modem CMGS Prompt: '{}'".format(cmgs_prompt_response))
+            if '>' not in cmgs_prompt_response:
+                return "SMS_FAILED:Modem CMGS prompt bekleniyor"
+
+            ser.write("{}\x1A".format(message_text).encode())
+            print("Mesaj gönderiliyor...")
+            time.sleep(1)
+            final_response = read_response(timeout=20)
+            print("SMS Gönderim Nihai Yanıtı: '{}'".format(final_response))
+
+            if "OK" in final_response and "+CMGS:" in final_response:
+                return "SMS_SUCCESS"
+            elif "ERROR" in final_response:
+                return "SMS_FAILED:{}".format(final_response)
+            else:
+                return "SMS_UNKNOWN_RESPONSE:{}".format(final_response)
+
+    except Exception as e:
+        print("SMS gönderme hatası: {}".format(e))
+        return "SMS_FAILED:Internal_Error:{}".format(e)
+
 
 def start_server(ser):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -61,7 +107,7 @@ def start_server(ser):
             print("Bağlantı kuruldu: {}".format(addr))
             with conn:
                 try:
-                    conn.settimeout(2)
+                    conn.settimeout(20)
                     data = b""
                     while True:
                         try:
@@ -115,6 +161,20 @@ def start_server(ser):
                                 cevap = ser.read(ser.in_waiting or 100)
                             cevap_str = cevap.decode(errors="ignore").strip()
                             conn.sendall((cevap_str + "\n").encode())
+
+                        elif gelen_komut.startswith("SEND_SMS:"):
+                            parts = gelen_komut.split(":", 2)
+                            if len(parts) == 3:
+                                phone_number = parts[1]
+                                message_text = parts[2]
+                                
+                                sms_result = send_sms_via_modem(phone_number, message_text, ser, serial_lock)
+                                
+                                conn.sendall("{}\n".format(sms_result).encode())
+                                time.sleep(1)
+                            else:
+                                conn.sendall(b'SMS_FAILED:Gecersiz_format\n')
+                                time.sleep(1)
 
                         else:
                             with serial_lock:
