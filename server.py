@@ -11,6 +11,7 @@ import dbus
 
 HOST = "0.0.0.0"
 PORT = 5051 
+FILES_DIRECTION = "/home/root/shared_files"
 
 serial_lock = threading.Lock()
 
@@ -175,6 +176,128 @@ def start_server(ser):
                             else:
                                 conn.sendall(b'SMS_FAILED:Gecersiz_format\n')
                                 time.sleep(1)
+
+                        elif gelen_komut.startswith("LIST_FILES:"):
+                            try:
+                                parts = gelen_komut.split(":",1)
+                                file_path = parts[1].strip() if len(parts) > 1 else ""
+                                shared_path = os.path.abspath(os.path.join(FILES_DIRECTION,file_path))
+                                if not shared_path.startswith(os.path.abspath(FILES_DIRECTION)):
+                                    print("Güvenlik Uyarısı:Dizin dışına erişim denemesi: {}".format(file_path))
+                                    conn.sendall(b'LIST_FILES_FAILED: Gecersiz_dizin_erisimi\n')
+                                    time.sleep(0.1)
+                                    continue
+
+                                print("Dizin listeleme : {}".format(shared_path))
+
+                                files_list = []
+                                for item_name in os.listdir(shared_path):
+                                    item_path = os.path.join(shared_path, item_name)
+                                    item_type = "file"
+                                    item_size = 0
+
+                                    if os.path.isdir(item_path):
+                                        item_type = "directory"
+                                    elif os.path.isfile(item_path):
+                                        item_size = os.path.getsize(item_path)
+                                    else:
+                                        continue
+
+                                    files_list.append({
+                                        "name": item_name,
+                                        "type": item_type,
+                                        "size": item_size
+                                    })
+
+                                response_json = json.dumps({"status": "SUCCESS", "path": file_path, "items":files_list },indent=4)
+                                conn.sendall((response_json + "\n").encode())
+                                print("Dosya içeriği gönderildi: {}".format(file_path))
+                                time.sleep(0.1)
+                            except FileNotFoundError:
+                                print("Dizin bulunamadı: {}".format(file_path))
+                                conn.sendall(b'LIST_FILES_FAILED:Dizin_bulunamadi\n')
+                                time.sleep(0.1)
+                            except PermissionError:
+                                print("Izin hatasi: {}".format(file_path))
+                                conn.sendall(b'LIST_FILES_FAILED: Izin_hatasi\n')
+                            except Exception as e:
+                                print("Dosya Listelem Hatasi: {}".format(e))
+                                conn.sendall(b'LIST_FILES_FAILED: Dosya_listeleme_hatasi\n')
+                                time.sleep(0.1)
+                                
+                        elif gelen_komut.startswith("DOWNLOAD_FILE:"):
+                            try:
+                                parts = gelen_komut.split(":",1)
+                                file_name = parts[1].strip()
+                                file_path = os.path.abspath(os.path.join(FILES_DIRECTION, file_name))
+
+                                if not file_path.startswith(os.path.abspath(FILES_DIRECTION)):
+                                    print("Güvenlik Uyarısı: Dizin dışına indirme denemsi: {}".format(file_name))
+                                    conn.sendall(b'DOWNLOAD_FAILED : Gecersiz_dizin_erisimi\n')
+                                    continue
+                                print("Dosya idnirme isteği: {}".format(file_path))
+
+                                if(os.path.exists(file_path) and os.path.isfile(file_path)):
+                                    file_size = os.path.getsize(file_path)
+                                    conn.sendall("DOWNLOAD_SUCCESS: {}".format(file_size).encode())
+
+                                    with open(file_path, "rb") as f:
+                                        bytes_sent = 0
+                                        while True:
+                                            chunk = f.read(4096)
+                                            if not chunk:
+                                                break
+                                            conn.sendall(chunk)
+                                            bytes_sent += len(chunk)
+                                            print("\rGönderilen: {}/{} byte".format(bytes_sent, file_size), end="")
+                                        print("\nDosya indirme tamamlandı.")
+                                    time.sleep(0.1)
+                                else:
+                                    conn.sendall(b'DOWNLOAD_FAILED: Dosya_bulunamadi\n')
+                                    time.sleep(0.1)
+                            except Exception as e:
+                                print("Dosya İndirme Hatası: {}".format(e))
+                                conn.sendall(b'DOWNLOAD_FAILED: Sunucu_hatasi\n')
+                                time.sleep(0,1)
+                        
+                        elif gelen_komut.startswith("UPLOAD_FILE:"):
+                            try:
+                                parts = gelen_komut.split(":", 2)
+                                if len(parts) < 3:
+                                    conn.sendall(b'UPLOAD_FAILED: Gecersiz_format\n')
+                                    time.sleep(0.1)
+                                    continue
+                                file_name = parts[1].strip()
+                                file_size = int(parts[2].strip())
+                                file_path = os.path.join(FILES_DIRECTION, file_name)
+
+                                if not file_path.startswith(os.path.abspath(FILES_DIRECTION)):
+                                    print("Güvenlik Uyarısı: Dizin dışına yükleme denemesi: {}".format(file_name))
+                                    conn.sendall(b'UPLOAD_FAILED: Gecersiz_dizin_erisimi\n')
+                                    time.sleep(0.1)
+                                    continue
+
+                                print("Dosya yükleme isteği: {} ({} byte)".format(file_path, file_size))
+                                conn.sendall(b'UPLOAD_READY\n')
+                                time.sleep(0.1)
+
+                                with open(file_path, "wb") as f:
+                                    bytes_received = 0
+                                    while bytes_received < file_size:
+                                        chunk = conn.recv(min(file_size - bytes_received, 4096))
+                                        if not chunk:
+                                            raise Exception("Bağlantı kesildi")
+                                        f.write(chunk)
+                                        bytes_received += len(chunk)
+                                        print("\rAlınan: {}/{} byte".format(bytes_received, file_size), end="")
+                                    print("\nDosya yükleme tamamlandı.")
+                                    conn.sendall(b'UPLOAD_SUCCESS\n')
+                                    print("Dosya başarıyla yüklendi: {}".format(file_name))
+                                    time.sleep(0.1)
+                            except Exception as e:
+                                print("Dosya Yükleme Hatası: {}".format(e))
+                                conn.sendall(b'UPLOAD_FAILED: Sunucu_hatasi\n')
+                                time.sleep(0.1)
 
                         else:
                             with serial_lock:
